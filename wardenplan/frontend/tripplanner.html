@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WanderPlan — Планировщик путешествий</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+:root {
+  --ink: #1a1410; --parchment: #f5f0e8; --sand: #e8ddc8;
+  --terra: #c4714a; --terra-dark: #9e5135;
+  --sage: #6b8c6e; --sage-light: #edf2ed;
+  --sky: #4a7fa5; --mist: #f0f4f7;
+  --gold: #c9a84c; --gold-light: #fdf6e3;
+  --shadow: rgba(26,20,16,0.12);
+  --font-display: 'Cormorant Garamond', serif;
+  --font-body: 'DM Sans', sans-serif;
+  --radius: 12px; --radius-lg: 20px;
+  --transition: 0.22s cubic-bezier(0.4,0,0.2,1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font-body); background: var(--parchment); color: var(--ink); min-height: 100vh; overflow-x: hidden; }
+
+/* TOAST */
+#toast-container { position: fixed; top: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.toast { background: var(--ink); color: #fff; padding: 12px 20px; border-radius: var(--radius); font-size: 14px; box-shadow: 0 8px 24px var(--shadow); animation: slideIn 0.3s ease; pointer-events: auto; max-width: 320px; }
+.toast.success { background: var(--sage); }
+.toast.error { background: #c0392b; }
+.toast.info { background: var(--sky); }
+@keyframes slideIn { from { transform: translateX(60px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+/* MODAL */
+.modal-overlay { position: fixed; inset: 0; background: rgba(26,20,16,0.55); z-index: 1000; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(3px); animation: fadeIn 0.2s ease; }
+.modal { background: #fff; border-radius: var(--radius-lg); padding: 36px; width: 90%; max-width: 520px; box-shadow: 0 24px 64px rgba(26,20,16,0.2); animation: scaleIn 0.25s ease; max-height: 90vh; overflow-y: auto; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scaleIn { from { transform: scale(0.92); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.modal-title { font-family: var(--font-display); font-size: 28px; font-weight: 600; color: var(--ink); margin-bottom: 24px; }
+
+/* BUTTONS */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 22px; border-radius: var(--radius); font-family: var(--font-body); font-size: 14px; font-weight: 500; cursor: pointer; border: none; transition: var(--transition); white-space: nowrap; }
+.btn-primary { background: var(--terra); color: #fff; box-shadow: 0 4px 14px rgba(196,113,74,0.3); }
+.btn-primary:hover { background: var(--terra-dark); transform: translateY(-1px); }
+.btn-secondary { background: var(--sand); color: var(--ink); }
+.btn-secondary:hover { background: #ddd3bb; }
+.btn-ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--sand); }
+.btn-ghost:hover { background: var(--sand); }
+.btn-danger { background: #e74c3c; color: #fff; }
+.btn-danger:hover { background: #c0392b; }
+.btn-sm { padding: 7px 14px; font-size: 13px; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none !important; }
+
+/* FORMS */
+.form-group { margin-bottom: 18px; }
+.form-label { display: block; font-size: 12px; font-weight: 600; color: #7a6f65; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 7px; }
+.form-input, .form-textarea, .form-select { width: 100%; padding: 11px 15px; border: 1.5px solid var(--sand); border-radius: var(--radius); font-family: var(--font-body); font-size: 15px; color: var(--ink); background: #fff; transition: var(--transition); outline: none; }
+.form-input:focus, .form-textarea:focus, .form-select:focus { border-color: var(--terra); box-shadow: 0 0 0 3px rgba(196,113,74,0.12); }
+.form-textarea { resize: vertical; min-height: 80px; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.helper-text { font-size: 12px; color: #9a8f85; margin-top: 5px; }
+.form-error { font-size: 12px; color: #e74c3c; margin-top: 5px; }
+
+/* AUTH */
+.auth-page { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
+.auth-visual { background: linear-gradient(160deg,#2c1810 0%,#4a2e1a 40%,#6b4c2e 80%,#8b6540 100%); position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px; }
+.auth-visual::before { content:''; position:absolute; inset:0; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Ccircle cx='40' cy='40' r='35' fill='none' stroke='rgba(255,255,255,0.04)' stroke-width='1'/%3E%3C/svg%3E") repeat; }
+.auth-logo-big { font-family: var(--font-display); font-size: 72px; font-weight: 300; color: #f5f0e8; line-height: 1; margin-bottom: 20px; position: relative; z-index: 1; white-space: nowrap; text-shadow: 0 4px 32px rgba(0,0,0,0.4); letter-spacing: -1px; }
+.auth-logo-big em { font-style: italic; color: #e8b98a; }
+.auth-tagline { font-size: 18px; color: rgba(245,240,232,0.75); text-align: center; position: relative; z-index: 1; line-height: 1.8; max-width: 320px; font-weight: 300; }
+.auth-features { display: flex; flex-direction: column; gap: 14px; margin-top: 40px; position: relative; z-index: 1; width: 100%; max-width: 320px; }
+.auth-feature { display: flex; align-items: center; gap: 14px; color: rgba(245,240,232,0.65); font-size: 15px; }
+.auth-feature-icon { width: 36px; height: 36px; border-radius: 10px; background: rgba(245,240,232,0.1); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.auth-decorlines { position: absolute; bottom: 48px; left: 48px; right: 48px; display: flex; flex-direction: column; gap: 6px; }
+.auth-decorlines span { display: block; height: 1px; background: linear-gradient(90deg,rgba(245,240,232,0.15),rgba(245,240,232,0.05)); }
+.auth-decorlines span:nth-child(2) { width: 70%; }
+.auth-decorlines span:nth-child(3) { width: 45%; }
+.auth-panel { display: flex; flex-direction: column; justify-content: center; padding: 64px; background: var(--parchment); }
+.auth-panel-title { font-family: var(--font-display); font-size: 36px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.auth-panel-sub { font-size: 15px; color: #7a6f65; margin-bottom: 36px; }
+.auth-tabs { display: flex; border-bottom: 2px solid var(--sand); margin-bottom: 32px; }
+.auth-tab { padding: 10px 24px; cursor: pointer; font-size: 15px; font-weight: 500; color: #9a8f85; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: var(--transition); }
+.auth-tab.active { color: var(--terra); border-bottom-color: var(--terra); }
+
+/* LAYOUT */
+.app-layout { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+.sidebar { background: var(--ink); color: var(--parchment); display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.sidebar-logo { padding: 28px 24px 24px; border-bottom: 1px solid rgba(245,240,232,0.08); }
+.sidebar-logo-text { font-family: var(--font-display); font-size: 28px; font-weight: 600; color: var(--parchment); }
+.sidebar-logo-sub { font-size: 11px; color: rgba(245,240,232,0.4); text-transform: uppercase; letter-spacing: 0.1em; }
+.sidebar-nav { padding: 16px 0; flex: 1; }
+.sidebar-section-label { padding: 12px 24px 6px; font-size: 10px; color: rgba(245,240,232,0.3); text-transform: uppercase; letter-spacing: 0.12em; font-weight: 600; }
+.sidebar-item { display: flex; align-items: center; gap: 12px; padding: 11px 24px; cursor: pointer; font-size: 14px; color: rgba(245,240,232,0.65); transition: var(--transition); border-left: 3px solid transparent; }
+.sidebar-item:hover { background: rgba(245,240,232,0.07); color: var(--parchment); }
+.sidebar-item.active { background: rgba(196,113,74,0.15); color: var(--parchment); border-left-color: var(--terra); }
+.sidebar-item svg { width: 17px; height: 17px; flex-shrink: 0; }
+.sidebar-user { padding: 20px 24px; border-top: 1px solid rgba(245,240,232,0.08); display: flex; align-items: center; gap: 12px; }
+.sidebar-avatar { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: #fff; flex-shrink: 0; }
+.sidebar-username { font-size: 14px; font-weight: 500; color: var(--parchment); }
+.sidebar-email { font-size: 11px; color: rgba(245,240,232,0.4); }
+.sidebar-logout { margin-left: auto; background: none; border: none; color: rgba(245,240,232,0.4); cursor: pointer; padding: 4px; transition: var(--transition); }
+.sidebar-logout:hover { color: #e74c3c; }
+.main-content { background: var(--parchment); overflow-y: auto; }
+.page-header { padding: 36px 40px 28px; border-bottom: 1px solid var(--sand); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: #fff; }
+.page-title { font-family: var(--font-display); font-size: 32px; font-weight: 600; }
+.page-subtitle { font-size: 14px; color: #7a6f65; margin-top: 3px; }
+.page-body { padding: 36px 40px; }
+
+/* TRIPS */
+.trips-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(300px,1fr)); gap: 24px; }
+.trip-card { background: #fff; border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 2px 12px var(--shadow); transition: var(--transition); cursor: pointer; border: 1.5px solid transparent; }
+.trip-card:hover { transform: translateY(-4px); border-color: var(--terra); box-shadow: 0 12px 36px rgba(196,113,74,0.15); }
+.trip-card-banner { height: 120px; display: flex; align-items: center; justify-content: center; position: relative; }
+.archived-card { opacity: 0.88; }
+.archived-card:hover { opacity: 1; }
+.archived-card .trip-card-title { color: #5a5050; }
+.banner-1{background:linear-gradient(135deg,#c4714a,#9e5135)} .banner-2{background:linear-gradient(135deg,#4a7fa5,#2d5f84)} .banner-3{background:linear-gradient(135deg,#6b8c6e,#4a6b4d)} .banner-4{background:linear-gradient(135deg,#c9a84c,#a8882c)} .banner-5{background:linear-gradient(135deg,#7b5ea7,#5c3f87)}
+.banner-icon { font-size: 48px; opacity: 0.7; }
+.trip-card-body { padding: 20px; }
+.trip-card-title { font-family: var(--font-display); font-size: 20px; font-weight: 600; margin-bottom: 6px; }
+.trip-card-desc { font-size: 13px; color: #7a6f65; line-height: 1.6; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.trip-card-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.trip-card-dates { font-size: 12px; color: #9a8f85; display: flex; align-items: center; gap: 5px; }
+.trip-badge { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.06em; }
+.badge-owner { background: var(--gold-light); color: var(--gold); }
+.badge-organizer { background: rgba(107,140,110,0.12); color: var(--sage); }
+.badge-member { background: var(--mist); color: var(--sky); }
+.trip-card-footer { padding: 12px 20px; border-top: 1px solid var(--sand); display: flex; align-items: center; gap: 10px; }
+.trip-participants { display: flex; }
+.trip-participant-avatar { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; margin-left: -8px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #fff; }
+.trip-participant-avatar:first-child { margin-left: 0; }
+.trip-points-count { font-size: 12px; color: #9a8f85; margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.new-trip-card { background: #fff; border-radius: var(--radius-lg); border: 2px dashed var(--sand); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px; cursor: pointer; transition: var(--transition); min-height: 240px; }
+.new-trip-card:hover { border-color: var(--terra); background: var(--gold-light); }
+.new-trip-icon { width: 52px; height: 52px; border-radius: 50%; background: var(--sand); display: flex; align-items: center; justify-content: center; margin-bottom: 14px; font-size: 24px; transition: var(--transition); }
+.new-trip-card:hover .new-trip-icon { background: var(--terra); color: #fff; }
+
+/* TRIP EDITOR */
+.trip-editor-wrap { display: flex; flex: 1; overflow: hidden; }
+.trip-panel { background: #fff; border-right: 1px solid var(--sand); display: flex; flex-direction: column; width: 360px; flex-shrink: 0; height: calc(100vh - 52px); overflow: hidden; }
+.trip-panel-header { padding: 16px 20px; border-bottom: 1px solid var(--sand); display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.trip-panel-back { width: 34px; height: 34px; border-radius: var(--radius); background: var(--sand); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: var(--transition); flex-shrink: 0; }
+.trip-panel-back:hover { background: var(--terra); color: #fff; }
+.trip-panel-title { font-family: var(--font-display); font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-panel-body { flex: 1; overflow-y: auto; padding: 16px; }
+.tabs { display: flex; border-bottom: 2px solid var(--sand); flex-shrink: 0; }
+.tab-btn { padding: 10px 16px; cursor: pointer; font-size: 13px; font-weight: 500; color: #9a8f85; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: var(--transition); background: none; border-top: none; border-left: none; border-right: none; font-family: var(--font-body); }
+.tab-btn.active { color: var(--terra); border-bottom-color: var(--terra); }
+.map-container { flex: 1; position: relative; display: flex; flex-direction: column; }
+#map { width: 100%; flex: 1; min-height: 0; }
+.map-controls { position: absolute; top: 16px; right: 16px; z-index: 500; display: flex; flex-direction: column; gap: 8px; }
+.map-ctrl-btn { background: #fff; border: none; border-radius: var(--radius); padding: 10px 14px; cursor: pointer; font-size: 13px; font-family: var(--font-body); font-weight: 500; box-shadow: 0 2px 10px var(--shadow); display: flex; align-items: center; gap: 6px; transition: var(--transition); color: var(--ink); }
+.map-ctrl-btn:hover, .map-ctrl-btn.active { background: var(--terra); color: #fff; }
+.map-add-tip { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(26,20,16,0.85); color: var(--parchment); padding: 10px 20px; border-radius: 30px; font-size: 13px; z-index: 500; backdrop-filter: blur(6px); pointer-events: none; white-space: nowrap; display: none; }
+.map-adding-mode #map { cursor: crosshair !important; }
+.map-adding-mode .map-add-tip { display: block; }
+
+/* WAYPOINTS */
+.waypoints-list { position: relative; }
+.waypoints-list::before { content:''; position:absolute; left:13px; top:14px; bottom:14px; width:2px; background:var(--sand); z-index:0; }
+.waypoint-item { display: flex; gap: 10px; margin-bottom: 10px; align-items: flex-start; position: relative; z-index: 1; }
+.waypoint-number { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; background: var(--terra); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; margin-top: 2px; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--sand); }
+.waypoint-connector { display: none; }
+.waypoint-card { flex: 1; background: var(--parchment); border-radius: var(--radius); padding: 10px 12px; border: 1.5px solid transparent; transition: var(--transition); cursor: pointer; }
+.waypoint-card:hover { border-color: var(--terra); background: var(--gold-light); }
+.waypoint-drag-handle { cursor: grab; color: #ccc; font-size: 16px; padding: 4px 2px; user-select: none; align-self: center; flex-shrink: 0; transition: color 0.15s; }
+.waypoint-drag-handle:hover { color: var(--terra); }
+.waypoint-item.drag-over .waypoint-card { border-color: var(--terra); background: var(--gold-light); }
+.waypoint-item.drag-over { outline: 2px dashed var(--terra); border-radius: var(--radius); }
+.waypoint-item.dragging { opacity: 0.35; }
+.waypoint-item[draggable="true"] { cursor: default; }
+.waypoint-name { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+.waypoint-time { font-size: 11px; color: #9a8f85; display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.waypoint-travel { font-size: 11px; color: var(--sky); background: var(--mist); border-radius: 6px; padding: 3px 8px; margin-top: 5px; display: inline-flex; align-items: center; gap: 4px; }
+.waypoint-actions { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.waypoint-actions button { padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 500; cursor: pointer; border: none; transition: var(--transition); font-family: var(--font-body); }
+.wp-edit { background: var(--sand); color: var(--ink); }
+.wp-delete { background: #fde8e8; color: #e74c3c; }
+.wp-edit:hover { background: var(--terra); color: #fff; }
+.wp-delete:hover { background: #e74c3c; color: #fff; }
+.route-summary { background: linear-gradient(135deg,var(--terra),var(--terra-dark)); border-radius: var(--radius); padding: 14px; color: #fff; margin-bottom: 14px; }
+.route-summary-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.75; margin-bottom: 8px; }
+.route-summary-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rs-value { font-family: var(--font-display); font-size: 20px; font-weight: 600; }
+.rs-label { font-size: 10px; opacity: 0.75; margin-top: 2px; }
+.travel-modes { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+.travel-mode-btn { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 12px; border-radius: var(--radius); cursor: pointer; border: 1.5px solid var(--sand); background: #fff; transition: var(--transition); font-size: 10px; font-family: var(--font-body); font-weight: 500; color: #7a6f65; }
+.travel-mode-btn:hover { border-color: var(--terra); }
+.travel-mode-btn.active { border-color: var(--terra); background: var(--gold-light); color: var(--terra); }
+.travel-mode-btn span:first-child { font-size: 18px; }
+.section-title-sm { font-size: 10px; font-weight: 700; color: #9a8f85; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.section-title-sm::after { content:''; flex:1; height:1px; background:var(--sand); }
+
+/* CATEGORY GRID */
+.wp-category-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; margin-top: 6px; }
+.wp-cat-btn { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: var(--radius); cursor: pointer; border: 1.5px solid var(--sand); background: #fff; transition: var(--transition); font-size: 9px; font-family: var(--font-body); font-weight: 500; color: #7a6f65; text-align: center; }
+.wp-cat-btn:hover { border-color: var(--terra); }
+.wp-cat-btn.active { border-color: var(--terra); background: var(--gold-light); color: var(--terra); }
+.wp-cat-btn span:first-child { font-size: 20px; }
+
+/* PARTICIPANTS */
+.participant-item { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--sand); }
+.participant-item:last-child { border-bottom: none; }
+.participant-avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; }
+.invite-input-row { display: flex; gap: 8px; margin-bottom: 8px; }
+
+/* MISC */
+.empty-state { text-align: center; padding: 50px 24px; }
+.empty-icon { font-size: 48px; margin-bottom: 14px; opacity: 0.5; }
+.empty-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; margin-bottom: 8px; }
+.empty-sub { font-size: 14px; color: #9a8f85; line-height: 1.6; margin-bottom: 20px; }
+.divider { height: 1px; background: var(--sand); margin: 18px 0; }
+.search-bar { display: flex; align-items: center; gap: 10px; background: #fff; border: 1.5px solid var(--sand); border-radius: var(--radius); padding: 8px 14px; margin-bottom: 24px; }
+.search-bar input { border: none; outline: none; flex: 1; font-family: var(--font-body); font-size: 14px; background: transparent; }
+.breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #9a8f85; padding: 12px 20px; background: #fff; border-bottom: 1px solid var(--sand); }
+.breadcrumb a { color: var(--terra); text-decoration: none; cursor: pointer; }
+.loading-spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.fade-enter { animation: fadeSlideUp 0.3s ease; }
+@keyframes fadeSlideUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+.trip-info-block { background: var(--sage-light); border-radius: var(--radius); padding: 14px; margin-bottom: 16px; border: 1px solid rgba(107,140,110,0.2); font-size: 13px; color: #4a5a4c; line-height: 1.6; }
+.verify-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.verify-card { background: #fff; border-radius: var(--radius-lg); padding: 48px; max-width: 480px; width: 100%; text-align: center; box-shadow: 0 8px 40px var(--shadow); }
+.verify-title { font-family: var(--font-display); font-size: 32px; font-weight: 600; margin-bottom: 12px; }
+.ol-popup { position: absolute; background: white; box-shadow: 0 4px 16px rgba(0,0,0,0.18); padding: 12px 14px; border-radius: 10px; font-family: var(--font-body); font-size: 13px; min-width: 160px; }
+.ol-popup::after { content:''; position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%); border: 10px solid transparent; border-top-color: white; border-bottom: none; }
+.wp-marker { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; font-weight: 700; border: 2px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,0.3); cursor: pointer; }
+.ol-zoom { top: auto !important; bottom: 16px !important; right: 16px !important; left: auto !important; }
+@media(max-width:900px) { .app-layout{grid-template-columns:1fr} .sidebar{display:none} .auth-visual{display:none} .auth-page{grid-template-columns:1fr} .page-header,.page-body{padding-left:20px;padding-right:20px} .form-row{grid-template-columns:1fr} .trip-panel{width:100%;height:auto} }
+</style>
+</head>
+<body>
+<div id="toast-container"></div>
+<div id="app"></div>
+<script type="module">
+// ============================================================
+//  WANDERPLAN SPA — подключён к FastAPI бэкенду
+//  Все данные хранятся в PostgreSQL, не в localStorage
+// ============================================================
+
+// ---- API CLIENT ----
+const API = {
+  token: localStorage.getItem('wp_token') || null,
+
+  headers() {
+    const h = { 'Content-Type': 'application/json' };
+    if (this.token) h['Authorization'] = `Bearer ${this.token}`;
+    return h;
+  },
+
+  async request(method, path, body) {
+    const res = await fetch(`/api${path}`, {
+      method,
+      headers: this.headers(),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if (res.status === 204) return null;
+    const data = await res.json();
+    if (!res.ok) {
+      const msg = data.detail || JSON.stringify(data);
+      throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    }
+    return data;
+  },
+
+  get(path)         { return this.request('GET', path); },
+  post(path, body)  { return this.request('POST', path, body); },
+  put(path, body)   { return this.request('PUT', path, body); },
+  delete(path)      { return this.request('DELETE', path); },
+
+  setToken(t) { this.token = t; if(t) localStorage.setItem('wp_token',t); else localStorage.removeItem('wp_token'); },
+  clearToken() { this.setToken(null); }
+};
+
+// ---- STATE ----
+const state = {
+  user: null,
+  trips: [],
+  archivedTrips: [],
+  currentTrip: null,
+  page: 'auth',         // auth | verify | dashboard | editor
+  authMode: 'login',
+  pendingEmail: null,
+  dashboardTab: 'active',   // active | archived
+  editorTab: 'route',
+  _pendingWpType: null
+};
+
+let mapInstance = null;
+
+// ---- ROUTER ----
+function navigate(page, opts={}) {
+  state.page = page;
+  if (opts.trip) state.currentTrip = opts.trip;
+  if (opts.tab)  state.editorTab = opts.tab;
+  render();
+}
+
+// ---- TOAST ----
+function toast(msg, type='') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+// ---- HELPERS ----
+function uid() { return Math.random().toString(36).slice(2)+Date.now().toString(36); }
+function avatarColor(name) {
+  const c=['#c4714a','#4a7fa5','#6b8c6e','#c9a84c','#7b5ea7'];
+  let h=0; for(let ch of (name||'?')) h=ch.charCodeAt(0)+((h<<5)-h);
+  return c[Math.abs(h)%c.length];
+}
+function initials(name) { return name ? name.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase() : '?'; }
+function formatDate(d) { return d ? new Date(d).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}) : ''; }
+function formatDateShort(d) { return d ? new Date(d).toLocaleDateString('ru-RU',{day:'numeric',month:'short'}) : ''; }
+function bannerClass(i) { return 'banner-'+((i%5)+1); }
+function bannerIcon(i) { return ['✈️','🗺️','🏔️','🌊','🏛️','🌿','🎭','🚂'][i%8]; }
+function durationMin(m) {
+  if (!m && m!==0) return '—';
+  if (m<60) return `${Math.round(m)} мин`;
+  const h=Math.floor(m/60), mm=Math.round(m%60);
+  return mm>0 ? `${h} ч ${mm} мин` : `${h} ч`;
+}
+function distanceKm(m) {
+  if (!m && m!==0) return '—';
+  return m<1000 ? `${Math.round(m)} м` : `${(m/1000).toFixed(1)} км`;
+}
+
+// ---- CATEGORIES ----
+const CATS = [
+  {id:'sight',     icon:'🏛️', label:'Достопримечательность'},
+  {id:'food',      icon:'🍽️', label:'Еда и кафе'},
+  {id:'hotel',     icon:'🏨', label:'Отель / жильё'},
+  {id:'nature',    icon:'🌿', label:'Природа'},
+  {id:'shopping',  icon:'🛍️', label:'Шопинг'},
+  {id:'transport', icon:'🚉', label:'Транспорт'},
+  {id:'activity',  icon:'🎭', label:'Активность'},
+  {id:'other',     icon:'📌', label:'Другое'},
+];
+function catIcon(id) { return CATS.find(c=>c.id===id)?.icon || '📍'; }
+function renderCatGrid(sel='') {
+  return `<div class="wp-category-grid" id="cat-grid">
+    ${CATS.map(c=>`<button type="button" class="wp-cat-btn ${sel===c.id?'active':''}" data-cat="${c.id}"><span>${c.icon}</span><span>${c.label}</span></button>`).join('')}
+  </div>`;
+}
+function bindCatGrid(onSel) {
+  document.querySelectorAll('.wp-cat-btn').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.wp-cat-btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    onSel && onSel(b.dataset.cat);
+  }));
+}
+
+// ---- MAP ----
+async function fetchRoute(coords, mode='driving') {
+  if (coords.length<2) return null;
+  // OSRM имеет отдельные демо-серверы для каждого профиля
+  const servers = {
+    driving: 'https://router.project-osrm.org/route/v1/car',
+    walking: 'https://routing.openstreetmap.de/routed-foot/route/v1/foot',
+    cycling: 'https://routing.openstreetmap.de/routed-bike/route/v1/bike',
+    transit: 'https://router.project-osrm.org/route/v1/car'
+  };
+  // Множители для корректировки продолжительности (транзит медленнее авто)
+  const dm = {driving:1.0, walking:1.0, cycling:1.0, transit:1.35};
+  const base = servers[mode] || servers.driving;
+  const cs = coords.map(c=>`${c[1]},${c[0]}`).join(';');
+  try {
+    const r = await fetch(`${base}/${cs}?overview=full&geometries=geojson`);
+    if (!r.ok) throw new Error('routing error');
+    const d = await r.json();
+    if (d.code!=='Ok' || !d.routes.length) return null;
+    return {
+      distance: d.routes[0].distance,
+      duration: (d.routes[0].duration/60)*(dm[mode]||1.0),
+      geometry: d.routes[0].geometry.coordinates.map(c=>[c[1],c[0]])
+    };
+  } catch {
+    // Fallback на основной OSRM с профилем
+    const fb = {driving:'car',walking:'foot',cycling:'bike',transit:'car'};
+    try {
+      const r2 = await fetch(`https://router.project-osrm.org/route/v1/${fb[mode]||'car'}/${cs}?overview=full&geometries=geojson`);
+      const d2 = await r2.json();
+      if (d2.code!=='Ok' || !d2.routes.length) return null;
+      return {
+        distance: d2.routes[0].distance,
+        duration: (d2.routes[0].duration/60)*(dm[mode]||1.0),
+        geometry: d2.routes[0].geometry.coordinates.map(c=>[c[1],c[0]])
+      };
+    } catch { return null; }
+  }
+}
+
+async function fetchGeocodeReverse(lat, lng) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=ru`);
+    const d = await r.json();
+    return d.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  } catch { return `${lat.toFixed(5)}, ${lng.toFixed(5)}`; }
+}
+
+async function fetchGeocode(query) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1&accept-language=ru`);
+    const d = await r.json();
+    if (d.length) return {lat:parseFloat(d[0].lat),lng:parseFloat(d[0].lon),name:d[0].display_name};
+  } catch {}
+  return null;
+}
+
+// ---- OpenLayers helpers ----
+function initMap(trip) {
+  requestAnimationFrame(() => {
+    const el = document.getElementById('map');
+    if (!el) return;
+    if (mapInstance) { try { mapInstance.remove(); } catch{} mapInstance = null; }
+    el.innerHTML = '';
+
+    const wps = (trip.waypoints||[]).filter(w=>w.latitude&&w.longitude);
+
+    mapInstance = new maplibregl.Map({
+      container: 'map',
+      style: {
+        version: 8,
+        sources: {
+          osm: { type: 'raster',
+            tiles: ['https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          }
+        },
+        layers: [{ id: 'osm', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 19 }]
+      },
+      center: [18, 48],
+      zoom: 3
+    });
+
+    mapInstance.on('load', async () => {
+      // Draw markers
+      wps.forEach((wp, i) => {
+        const bg = wp.is_start?'#2ecc71':wp.is_end?'#e74c3c':'#c4714a';
+        const el2 = document.createElement('div');
+        el2.className = 'wp-marker';
+        el2.style.background = bg;
+        el2.textContent = String(i + 1);
+
+        const popup = new maplibregl.Popup({ offset: 25, closeButton: true, maxWidth: '240px' })
+          .setHTML('<b>'+catIcon(wp.category)+' '+wp.name+'</b>'
+            +(wp.address?'<br><small style="color:#888">'+wp.address.split(',').slice(0,2).join(',')+'</small>':'')
+            +(wp.description?'<br>'+wp.description:'')
+            +(wp.stay_duration?'<br><span style="color:#c4714a">⏱ '+wp.stay_duration+' мин</span>':''));
+
+        new maplibregl.Marker({ element: el2, anchor: 'bottom' })
+          .setLngLat([wp.longitude, wp.latitude])
+          .setPopup(popup)
+          .addTo(mapInstance);
+      });
+
+      // Draw route lines
+      if (wps.length >= 2) {
+        for (let i = 1; i < wps.length; i++) {
+          const seg = [[wps[i-1].latitude,wps[i-1].longitude],[wps[i].latitude,wps[i].longitude]];
+          const route = await fetchRoute(seg, trip.travel_mode||'driving');
+          const coords = route
+            ? route.geometry.map(([lat,lng]) => [lng, lat])
+            : [[wps[i-1].longitude,wps[i-1].latitude],[wps[i].longitude,wps[i].latitude]];
+          const id = 'route-'+i;
+          if (mapInstance.getSource(id)) { mapInstance.removeLayer(id); mapInstance.removeSource(id); }
+          mapInstance.addSource(id, { type:'geojson', data:{ type:'Feature', geometry:{ type:'LineString', coordinates:coords } } });
+          mapInstance.addLayer({ id, type:'line', source:id,
+            layout:{ 'line-join':'round', 'line-cap':'round' },
+            paint:{ 'line-color':'#c4714a', 'line-width': route?4:3, 'line-dasharray': route?[1]:[2,2] }
+          });
+        }
+      }
+
+      // Fit bounds
+      if (wps.length === 1) {
+        mapInstance.flyTo({ center:[wps[0].longitude,wps[0].latitude], zoom:13 });
+      } else if (wps.length > 1) {
+        const bounds = wps.reduce((b,w) => b.extend([w.longitude,w.latitude]),
+          new maplibregl.LngLatBounds([wps[0].longitude,wps[0].latitude],[wps[0].longitude,wps[0].latitude]));
+        mapInstance.fitBounds(bounds, { padding:60, maxZoom:15, duration:500 });
+      }
+    });
+
+    // Click to add waypoint
+    mapInstance.on('click', async e => {
+      const wrap = document.getElementById('map-wrapper');
+      if (!wrap?.classList.contains('map-adding-mode')) return;
+      const { lng, lat } = e.lngLat;
+      const name = await fetchGeocodeReverse(lat, lng);
+      const type = state._pendingWpType; state._pendingWpType = null;
+      openAddWpModal(lat, lng, name, type==='start', type==='end');
+      deactivateMapAdd();
+    });
+  });
+}
+
+// ---- MODAL ----
+function showModal(html, bind) {
+  document.getElementById('modal-overlay')?.remove();
+  const ov = document.createElement('div');
+  ov.id='modal-overlay'; ov.className='modal-overlay';
+  ov.innerHTML=`<div class="modal">${html}</div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); });
+  bind && bind();
+}
+function closeModal() { document.getElementById('modal-overlay')?.remove(); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+
+// ============================================================
+//  RENDER
+// ============================================================
+function render() {
+  if (mapInstance && state.page!=='editor') { try{mapInstance.remove();}catch{} mapInstance=null; }
+  const app = document.getElementById('app');
+  if      (state.page==='auth')      { app.innerHTML=renderAuth();      bindAuth(); }
+  else if (state.page==='verify')    { app.innerHTML=renderVerify();    bindVerify(); }
+  else if (state.page==='dashboard') { app.innerHTML=renderDashboard(); bindDashboard(); }
+  else if (state.page==='editor')    { app.innerHTML=renderEditor();    bindEditor(); initMap(state.currentTrip); }
+}
+
+// ============================================================
+//  AUTH
+// ============================================================
+function renderAuth() {
+  const isLogin = state.authMode==='login';
+  return `
+  <div class="auth-page">
+    <div class="auth-visual">
+      <div class="auth-logo-big">Wander<em>Plan</em></div>
+      <div class="auth-tagline">Планируйте маршруты, делитесь с командой, путешествуйте вместе</div>
+      <div class="auth-features">
+        <div class="auth-feature"><div class="auth-feature-icon">🗺️</div>Интерактивные карты и маршруты</div>
+        <div class="auth-feature"><div class="auth-feature-icon">👥</div>Совместное планирование</div>
+        <div class="auth-feature"><div class="auth-feature-icon">📍</div>Точки с адресом и категорией</div>
+        <div class="auth-feature"><div class="auth-feature-icon">🚗</div>Расчёт времени и расстояния</div>
+      </div>
+      <div class="auth-decorlines"><span></span><span></span><span></span></div>
+    </div>
+    <div class="auth-panel">
+      <div class="auth-panel-title">Добро пожаловать</div>
+      <div class="auth-panel-sub">Войдите или создайте аккаунт, чтобы начать</div>
+      <div class="auth-tabs">
+        <div class="auth-tab ${isLogin?'active':''}" data-tab="login">Вход</div>
+        <div class="auth-tab ${!isLogin?'active':''}" data-tab="register">Регистрация</div>
+      </div>
+      ${isLogin ? `
+        <div class="fade-enter">
+          <div class="form-group"><label class="form-label">Email</label><input class="form-input" id="li-email" type="email" placeholder="you@example.com" autocomplete="email"/></div>
+          <div class="form-group"><label class="form-label">Пароль</label><input class="form-input" id="li-pass" type="password" placeholder="••••••••" autocomplete="current-password"/></div>
+          <button class="btn btn-primary" id="btn-login" style="width:100%;margin-top:8px;">Войти</button>
+          <div style="text-align:center;margin-top:14px;font-size:13px;color:#9a8f85;">Нет аккаунта? <span style="color:var(--terra);cursor:pointer;" data-tab="register">Зарегистрироваться</span></div>
+        </div>
+      ` : `
+        <div class="fade-enter">
+          <div class="form-row">
+            <div class="form-group"><label class="form-label">Имя *</label><input class="form-input" id="rg-name" type="text" placeholder="Александр"/></div>
+            <div class="form-group"><label class="form-label">Фамилия</label><input class="form-input" id="rg-surname" type="text" placeholder="Иванов"/></div>
+          </div>
+          <div class="form-group"><label class="form-label">Email *</label><input class="form-input" id="rg-email" type="email" placeholder="you@example.com"/></div>
+          <div class="form-group"><label class="form-label">Пароль * (мин. 6 символов)</label><input class="form-input" id="rg-pass" type="password" placeholder="••••••••"/></div>
+          <div class="form-group"><label class="form-label">Подтвердите пароль *</label><input class="form-input" id="rg-pass2" type="password" placeholder="••••••••"/></div>
+          <button class="btn btn-primary" id="btn-register" style="width:100%;margin-top:8px;">Зарегистрироваться</button>
+          <div style="text-align:center;margin-top:14px;font-size:13px;color:#9a8f85;">Уже есть аккаунт? <span style="color:var(--terra);cursor:pointer;" data-tab="login">Войти</span></div>
+        </div>
+      `}
+    </div>
+  </div>`;
+}
+
+function bindAuth() {
+  document.querySelectorAll('[data-tab]').forEach(el => el.addEventListener('click', () => {
+    state.authMode=el.dataset.tab; render();
+  }));
+
+  document.getElementById('btn-login')?.addEventListener('click', async () => {
+    const email=document.getElementById('li-email').value.trim();
+    const pass =document.getElementById('li-pass').value;
+    if (!email||!pass) { toast('Заполните все поля','error'); return; }
+    const btn=document.getElementById('btn-login');
+    btn.disabled=true; btn.innerHTML='<span class="loading-spinner"></span>';
+    try {
+      const data = await API.post('/auth/login',{email,password:pass});
+      API.setToken(data.access_token);
+      state.user = data.user;
+      await loadTrips();
+      toast(`Добро пожаловать, ${data.user.name}!`,'success');
+      navigate('dashboard');
+    } catch(e) {
+      toast(e.message,'error');
+      btn.disabled=false; btn.textContent='Войти';
+    }
+  });
+  document.getElementById('li-pass')?.addEventListener('keydown',e=>{ if(e.key==='Enter') document.getElementById('btn-login')?.click(); });
+
+  document.getElementById('btn-register')?.addEventListener('click', async () => {
+    const name   = document.getElementById('rg-name').value.trim();
+    const surname= document.getElementById('rg-surname').value.trim();
+    const email  = document.getElementById('rg-email').value.trim();
+    const pass   = document.getElementById('rg-pass').value;
+    const pass2  = document.getElementById('rg-pass2').value;
+    if (!name||!email||!pass) { toast('Заполните обязательные поля','error'); return; }
+    if (pass.length<6) { toast('Пароль минимум 6 символов','error'); return; }
+    if (pass!==pass2)  { toast('Пароли не совпадают','error'); return; }
+    const btn=document.getElementById('btn-register');
+    btn.disabled=true; btn.innerHTML='<span class="loading-spinner"></span>';
+    try {
+      await API.post('/auth/register',{email,name:name+(surname?' '+surname:''),password:pass});
+      state.pendingEmail=email;
+      toast('Письмо с подтверждением отправлено!','success');
+      navigate('verify');
+    } catch(e) {
+      toast(e.message,'error');
+      btn.disabled=false; btn.textContent='Зарегистрироваться';
+    }
+  });
+}
+
+// ============================================================
+//  VERIFY EMAIL
+// ============================================================
+function renderVerify() {
+  return `
+  <div class="verify-page">
+    <div class="verify-card">
+      <div style="font-size:64px;margin-bottom:20px;">📬</div>
+      <div class="verify-title">Подтвердите email</div>
+      <p style="font-size:15px;color:#7a6f65;line-height:1.7;margin-bottom:16px;">Мы отправили письмо на адрес:</p>
+      <div style="background:var(--sand);border-radius:var(--radius);padding:12px 20px;font-weight:600;font-size:15px;margin-bottom:24px;display:inline-block;">${state.pendingEmail||''}</div>
+      <p style="font-size:14px;color:#7a6f65;margin-bottom:28px;">Перейдите по ссылке в письме для активации аккаунта.</p>
+      <button class="btn btn-ghost" id="btn-resend" style="width:100%;margin-bottom:12px;">Отправить повторно</button>
+      <div style="margin-top:16px;"><span style="font-size:13px;color:#9a8f85;cursor:pointer;" id="back-to-auth">← Вернуться к входу</span></div>
+    </div>
+  </div>`;
+}
+function bindVerify() {
+  document.getElementById('btn-resend')?.addEventListener('click', async () => {
+    try {
+      await API.post(`/auth/resend-verification?email=${encodeURIComponent(state.pendingEmail)}`);
+      toast('Письмо отправлено повторно','success');
+    } catch(e) { toast(e.message,'error'); }
+  });
+  document.getElementById('back-to-auth')?.addEventListener('click',()=>{ state.authMode='login'; navigate('auth'); });
+}
+
+// ============================================================
+//  DASHBOARD
+// ============================================================
+async function loadTrips() {
+  if (!state.user) return;
+  try {
+    const [active, archived] = await Promise.all([
+      API.get('/trips/?archived=false'),
+      API.get('/trips/?archived=true')
+    ]);
+    state.trips = active;
+    state.archivedTrips = archived;
+  } catch(e) {
+    console.error('loadTrips', e);
+    state.trips = [];
+    state.archivedTrips = [];
+  }
+}
+
+function renderDashboard() {
+  const isActive = state.dashboardTab !== 'archived';
+  const trips = isActive ? (state.trips||[]) : (state.archivedTrips||[]);
+  const activeCount   = (state.trips||[]).length;
+  const archivedCount = (state.archivedTrips||[]).length;
+  return `
+  <div class="app-layout">
+    ${renderSidebar('dashboard')}
+    <div class="main-content">
+      <div class="page-header">
+        <div>
+          <div class="page-title">Мои путешествия</div>
+          <div class="page-subtitle">${isActive
+            ? (activeCount>0 ? `${activeCount} активных путешествий` : 'Создайте первое путешествие')
+            : (archivedCount>0 ? `${archivedCount} завершённых путешествий` : 'Нет завершённых путешествий')
+          }</div>
+        </div>
+        ${isActive ? `<button class="btn btn-primary" id="btn-new">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Новое путешествие
+        </button>` : ''}
+      </div>
+      <div class="page-body fade-enter">
+        <!-- Dashboard tabs -->
+        <div style="display:flex;gap:0;border-bottom:2px solid var(--sand);margin-bottom:24px;">
+          <button class="tab-btn ${isActive?'active':''}" id="tab-active" style="font-size:14px;padding:10px 20px;">
+            ✈️ Активные ${activeCount>0?`<span style="background:var(--terra);color:#fff;border-radius:12px;padding:1px 8px;font-size:11px;margin-left:6px;">${activeCount}</span>`:''}
+          </button>
+          <button class="tab-btn ${!isActive?'active':''}" id="tab-archived" style="font-size:14px;padding:10px 20px;">
+            🏁 Завершённые ${archivedCount>0?`<span style="background:#9a8f85;color:#fff;border-radius:12px;padding:1px 8px;font-size:11px;margin-left:6px;">${archivedCount}</span>`:''}
+          </button>
+        </div>
+        ${trips.length>0?`<div class="search-bar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input id="search-input" type="text" placeholder="Поиск путешествий..."/></div>`:''}
+        <div class="trips-grid" id="trips-grid">
+          ${renderTripCards(trips, !isActive)}
+          ${isActive ? `<div class="new-trip-card" id="btn-new-card">
+            <div class="new-trip-icon">+</div>
+            <div style="font-family:var(--font-display);font-size:18px;font-weight:600;margin-bottom:6px;">Новое путешествие</div>
+            <div style="font-size:13px;color:#9a8f85;text-align:center;">Начните планировать следующее приключение</div>
+          </div>` : (archivedCount===0 ? `<div class="empty-state"><div class="empty-icon">🏁</div><div class="empty-title">Нет завершённых поездок</div><div class="empty-sub">Завершённые путешествия будут отображаться здесь</div></div>` : '')}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderTripCards(trips, isArchived=false) {
+  return trips.map((trip,i) => {
+    const role = trip.owner_id===state.user?.id ? 'owner' :
+                 (trip.participants||[]).find(p=>p.user_id===state.user?.id)?.role || 'member';
+    const badgeMap = {
+      owner:`<span class="trip-badge badge-owner">Владелец</span>`,
+      organizer:`<span class="trip-badge badge-organizer">Редактор</span>`,
+      member:`<span class="trip-badge badge-member">Участник</span>`
+    };
+    const parts = [{user_id:trip.owner_id},...(trip.participants||[])];
+    const wps = trip.waypoints||[];
+    const totalDist = wps.slice(1).reduce((s,w)=>s+(w.route_distance||0),0);
+    return `<div class="trip-card${isArchived?' archived-card':''}" data-trip-id="${trip.id}">
+      <div class="trip-card-banner ${bannerClass(i)}" style="${isArchived?'filter:grayscale(40%)':''}">
+        ${isArchived?'<div style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.45);color:#fff;font-size:11px;font-weight:700;padding:3px 10px;border-radius:12px;letter-spacing:0.06em;">🏁 ЗАВЕРШЕНО</div>':''}
+        <span class="banner-icon">${bannerIcon(i)}</span>
+      </div>
+      <div class="trip-card-body">
+        <div class="trip-card-title">${trip.name}</div>
+        <div class="trip-card-desc">${trip.description||'Нет описания'}</div>
+        <div class="trip-card-meta">
+          <div class="trip-card-dates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${formatDateShort(trip.start_date)} — ${formatDateShort(trip.end_date)}</div>
+          ${badgeMap[role]||''}
+        </div>
+      </div>
+      <div class="trip-card-footer">
+        <div class="trip-participants">
+          ${parts.slice(0,4).map(p=>`<div class="trip-participant-avatar" style="background:${avatarColor(p.user?.name||p.user_id)}">${initials(p.user?.name||'?')}</div>`).join('')}
+        </div>
+        <div class="trip-points-count">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          ${wps.length} точек
+          ${totalDist>0?`· ${distanceKm(totalDist)}`:''}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function bindDashboard() {
+  const isActive = state.dashboardTab !== 'archived';
+
+  document.getElementById('btn-new')?.addEventListener('click', openNewTripModal);
+  document.getElementById('btn-new-card')?.addEventListener('click', openNewTripModal);
+
+  // Tab switching
+  document.getElementById('tab-active')?.addEventListener('click', () => {
+    state.dashboardTab = 'active'; render();
+  });
+  document.getElementById('tab-archived')?.addEventListener('click', () => {
+    state.dashboardTab = 'archived'; render();
+  });
+
+  // Open trip on card click
+  document.querySelectorAll('.trip-card').forEach(c => c.addEventListener('click', async () => {
+    const trip = await API.get(`/trips/${c.dataset.tripId}`);
+    navigate('editor', {trip, tab:'route'});
+  }));
+
+  // Search
+  document.getElementById('search-input')?.addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    const src = isActive ? state.trips : state.archivedTrips;
+    const filtered = src.filter(t =>
+      t.name.toLowerCase().includes(q) || (t.description||'').toLowerCase().includes(q)
+    );
+    const grid = document.getElementById('trips-grid');
+    const last = grid.lastElementChild;
+    grid.innerHTML = renderTripCards(filtered, !isActive) + (isActive ? last.outerHTML : '');
+    bindTripCards();
+  });
+
+  document.getElementById('sidebar-logout')?.addEventListener('click', doLogout);
+  document.getElementById('nav-dashboard')?.addEventListener('click', () => { state.dashboardTab='active'; navigate('dashboard'); });
+  document.getElementById('nav-archived')?.addEventListener('click', () => { state.dashboardTab='archived'; navigate('dashboard'); });
+  document.getElementById('nav-new')?.addEventListener('click', openNewTripModal);
+  document.getElementById('nav-profile')?.addEventListener('click', openProfileModal);
+}
+
+function bindTripCards() {
+  document.querySelectorAll('.trip-card').forEach(c => c.addEventListener('click', async () => {
+    const trip = await API.get(`/trips/${c.dataset.tripId}`);
+    // Для завершённых открываем на вкладке Детали (статистика), для активных — Маршрут
+    navigate('editor', {trip, tab: trip.is_archived ? 'info' : 'route'});
+  }));
+}
+
+function openNewTripModal() {
+  showModal(`
+    <div class="modal-title">Новое путешествие</div>
+    <div class="form-group"><label class="form-label">Название *</label><input class="form-input" id="m-name" type="text" placeholder="Например: Лето в Испании"/></div>
+    <div class="form-group"><label class="form-label">Описание</label><textarea class="form-textarea" id="m-desc" placeholder="Коротко о путешествии..."></textarea></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Дата начала *</label><input class="form-input" id="m-start" type="date"/></div>
+      <div class="form-group"><label class="form-label">Дата окончания *</label><input class="form-input" id="m-end" type="date"/></div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+      <button class="btn btn-secondary" id="m-cancel">Отмена</button>
+      <button class="btn btn-primary" id="m-create">Создать</button>
+    </div>
+  `, () => {
+    document.getElementById('m-cancel').addEventListener('click', closeModal);
+    document.getElementById('m-create').addEventListener('click', async () => {
+      const name=document.getElementById('m-name').value.trim();
+      const start=document.getElementById('m-start').value;
+      const end=document.getElementById('m-end').value;
+      if (!name||!start||!end) { toast('Заполните обязательные поля','error'); return; }
+      if (start>end) { toast('Дата начала не может быть позже окончания','error'); return; }
+      const btn=document.getElementById('m-create');
+      btn.disabled=true; btn.innerHTML='<span class="loading-spinner"></span>';
+      try {
+        const trip = await API.post('/trips/',{name,description:document.getElementById('m-desc').value.trim(),start_date:start,end_date:end});
+        const full  = await API.get(`/trips/${trip.id}`);
+        await loadTrips();
+        closeModal();
+        toast('Путешествие создано!','success');
+        navigate('editor',{trip:full,tab:'route'});
+      } catch(e) { toast(e.message,'error'); btn.disabled=false; btn.textContent='Создать'; }
+    });
+  });
+}
+
+// ============================================================
+//  EDITOR
+// ============================================================
+function renderEditor() {
+  const trip=state.currentTrip;
+  if (!trip) return '';
+  const editable = !trip.is_archived && (
+    trip.owner_id===state.user?.id ||
+    (trip.participants||[]).find(p=>p.user_id===state.user?.id)?.role==='organizer'
+  );
+  const isOwner = trip.owner_id===state.user?.id;
+  const tab=state.editorTab;
+  return `
+  <div class="app-layout">
+    ${renderSidebar()}
+    <div class="main-content" style="display:flex;flex-direction:column;height:100vh;overflow:hidden;">
+      ${trip.is_archived ? `<div style="background:linear-gradient(90deg,#f5f0e8,#fdf6e3);border-bottom:1px solid #e8d5a0;padding:8px 20px;display:flex;align-items:center;gap:10px;font-size:13px;color:#8a7040;">
+        <span>🏁</span><span>Завершённое путешествие — только просмотр</span>
+        ${isOwner?`<button class="btn btn-sm" id="btn-unarchive-top" style="margin-left:auto;background:#fff;color:#27ae60;border:1.5px solid #a8e6bb;">↩️ Восстановить</button>`:''}
+      </div>` : ''}
+      <div class="breadcrumb">
+        <a id="bc-dash">Путешествия</a>
+        <span>›</span>
+        <span>${trip.name}</span>
+      </div>
+      <div class="trip-editor-wrap" style="flex:1;display:flex;min-height:0;overflow:hidden;">
+        <div class="trip-panel">
+          <div class="trip-panel-header">
+            <button class="trip-panel-back" id="btn-back">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>
+            </button>
+            <div class="trip-panel-title">${trip.name}</div>
+            ${editable?`<button class="btn btn-ghost btn-sm" id="btn-edit-trip" style="margin-left:auto;">✏️</button>`:''}
+          </div>
+          <div class="tabs" style="padding:0 16px;">
+            <button class="tab-btn ${tab==='route'?'active':''}" data-tab="route">Маршрут</button>
+            <button class="tab-btn ${tab==='participants'?'active':''}" data-tab="participants">Участники</button>
+            <button class="tab-btn ${tab==='info'?'active':''}" data-tab="info">Детали</button>
+          </div>
+          <div class="trip-panel-body">
+            ${tab==='route'       ? renderRouteTab(trip, editable) : ''}
+            ${tab==='participants'? renderPartsTab(trip, editable) : ''}
+            ${tab==='info'        ? renderInfoTab(trip, editable)  : ''}
+          </div>
+        </div>
+        <div class="map-container" id="map-wrapper" style="flex:1;position:relative;">
+          <div id="map" style="width:100%;height:100%;"></div>
+          <div class="map-controls">
+            ${editable?`<button class="map-ctrl-btn" id="btn-add-map">📍 Добавить на карте</button>`:''}
+            <button class="map-ctrl-btn" id="btn-fit">🗺️ По маршруту</button>
+          </div>
+          <div class="map-add-tip" id="map-tip">Кликните на карту для добавления точки</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderRouteTab(trip, editable) {
+  const wps = (trip.waypoints||[]).sort((a,b)=>a.order-b.order);
+  // Правильный подсчёт: суммируем route_distance/duration для всех точек кроме первой
+  const totalDist = wps.slice(1).reduce((s,w)=>s+(w.route_distance||0),0);
+  const totalDur  = wps.slice(1).reduce((s,w)=>s+(w.route_duration||0),0);
+  const mode = trip.travel_mode||'driving';
+  const modeIcon = {driving:'🚗',walking:'🚶',cycling:'🚴',transit:'🚌'}[mode]||'🛣️';
+  const hasStart = wps.find(w=>w.is_start);
+  const hasEnd   = wps.find(w=>w.is_end);
+  return `
+    ${wps.length>=2?`<div class="route-summary"><div class="route-summary-title">Итого по маршруту</div><div class="route-summary-stats"><div><div class="rs-value">${distanceKm(totalDist)}</div><div class="rs-label">расстояние</div></div><div><div class="rs-value">${durationMin(totalDur)}</div><div class="rs-label">в пути</div></div></div></div>`:''}
+    ${editable?`
+    <div class="section-title-sm">Вид транспорта</div>
+    <div class="travel-modes">
+      ${[['driving','🚗','Авто'],['walking','🚶','Пешком'],['cycling','🚴','Вело'],['transit','🚌','Транзит']].map(([v,ic,l])=>`
+      <button class="travel-mode-btn ${mode===v?'active':''}" data-mode="${v}"><span>${ic}</span><span>${l}</span></button>`).join('')}
+    </div>
+    <div class="section-title-sm">Добавить точку</div>
+    <div style="display:flex;gap:6px;margin-bottom:8px;">
+      <input class="form-input" id="wp-addr" type="text" placeholder="Введите адрес..." style="flex:1;"/>
+      <button class="btn btn-primary btn-sm" id="btn-geocode">Найти</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
+      ${!hasStart?`<button class="btn btn-sm" id="btn-set-start" style="background:#edfaf1;color:#27ae60;border:1.5px solid #a8e6bb;">▶ Старт (адрес)</button>`:''}
+      ${!hasEnd?`<button class="btn btn-sm" id="btn-set-end" style="background:#fdf2f2;color:#e74c3c;border:1.5px solid #f5b7b1;">■ Финиш (адрес)</button>`:''}
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">
+      ${!hasStart?`<button class="btn btn-sm" id="btn-start-map" style="background:#edfaf1;color:#27ae60;border:1.5px solid #a8e6bb;">▶ Старт (карта)</button>`:''}
+      ${!hasEnd?`<button class="btn btn-sm" id="btn-end-map" style="background:#fdf2f2;color:#e74c3c;border:1.5px solid #f5b7b1;">■ Финиш (карта)</button>`:''}
+      <button class="btn btn-sm" id="btn-add-addr" style="background:var(--mist);color:var(--sky);border:1.5px solid #c5dae8;">📍 Точка (карта)</button>
+    </div>`:``}
+    <div class="section-title-sm">Точки маршрута</div>
+    ${wps.length===0?`<div class="empty-state" style="padding:24px 12px;"><div class="empty-icon">📍</div><div class="empty-title" style="font-size:17px;">Нет точек</div><div class="empty-sub">Добавьте старт, точки и финиш через поиск адреса или карту</div></div>`
+    :`<div class="waypoints-list" id="wp-list">
+      ${wps.map((wp,i)=>{
+        const bg = wp.is_start?'#2ecc71':wp.is_end?'#e74c3c':'';
+        const numStyle = bg?`style="background:${bg};box-shadow:0 0 0 2px ${bg}33"`:''
+        const badge = wp.is_start
+          ?'<span style="font-size:10px;font-weight:700;color:#2ecc71;background:rgba(46,204,113,0.1);padding:2px 8px;border-radius:10px;display:inline-block;margin-bottom:4px;">СТАРТ</span>'
+          :wp.is_end
+          ?'<span style="font-size:10px;font-weight:700;color:#e74c3c;background:rgba(231,76,60,0.1);padding:2px 8px;border-radius:10px;display:inline-block;margin-bottom:4px;">ФИНИШ</span>'
+          :'';
+        const hasRoute = i>0 && (wp.route_distance||wp.route_duration);
+        const canDrag = editable && !wp.is_start && !wp.is_end;
+        return `
+        <div class="waypoint-item" data-wp-id="${wp.id}" draggable="${canDrag?'true':'false'}">
+          ${canDrag?`<div class="waypoint-drag-handle" title="Перетащите для изменения порядка">⠿</div>`:`<div style="width:20px;flex-shrink:0;"></div>`}
+          <div class="waypoint-number" ${numStyle}>${i+1}</div>
+          <div class="waypoint-card" style="flex:1;">
+            ${badge}
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;"><span style="font-size:15px;">${catIcon(wp.category)}</span><div class="waypoint-name">${wp.name}</div></div>
+            ${wp.address?`<div style="font-size:11px;color:#b0a898;margin-bottom:2px;">📍 ${wp.address.split(',').slice(0,2).join(',')}</div>`:''}
+            ${wp.description?`<div style="font-size:12px;color:#9a8f85;margin-bottom:3px;">${wp.description}</div>`:''}
+            ${!wp.is_start&&!wp.is_end?`<div class="waypoint-time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="11" height="11"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>${wp.stay_duration?wp.stay_duration+' мин':'Время не указано'}</div>`:''}
+            ${hasRoute?`<div class="waypoint-travel">${{driving:'🚗',walking:'🚶',cycling:'🚴',transit:'🚌'}[wp.segment_mode||mode]||modeIcon} ${distanceKm(wp.route_distance)} · ${durationMin(wp.route_duration)}</div>`:''}
+            ${editable&&i>0?`<div class="seg-mode-row" style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap;">
+              ${[['driving','🚗'],['walking','🚶'],['cycling','🚴'],['transit','🚌']].map(([v,ic])=>`
+              <button class="seg-mode-btn ${(wp.segment_mode||mode)===v?'active':''}" data-wp-seg="${wp.id}" data-seg-mode="${v}" title="${{driving:'Автомобиль',walking:'Пешком',cycling:'Велосипед',transit:'Транспорт'}[v]}" style="padding:3px 8px;border-radius:8px;border:1.5px solid ${(wp.segment_mode||mode)===v?'var(--terra)':'var(--sand)'};background:${(wp.segment_mode||mode)===v?'var(--gold-light)':'#fff'};cursor:pointer;font-size:14px;transition:all 0.15s;">${ic}</button>`).join('')}
+
+            </div>`:''}
+            ${editable?`<div class="waypoint-actions">
+              <button class="wp-edit" data-wp-edit="${wp.id}">✏️ Изменить</button>
+              <button class="wp-delete" data-wp-del="${wp.id}">🗑️ Удалить</button>
+            </div>`:''}
+          </div>
+        </div>`}).join('')}
+    </div>`}`;
+}
+
+function renderPartsTab(trip, editable) {
+  const owner = trip.owner;
+  const parts = trip.participants||[];
+  return `
+    <div class="section-title-sm">Участники</div>
+    ${[{user:owner,role:'owner'},...parts.map(p=>({user:p.user,role:p.role,id:p.id,user_id:p.user_id}))].map(p=>`
+    <div class="participant-item">
+      <div class="participant-avatar" style="background:${avatarColor(p.user?.name)}">${initials(p.user?.name)}</div>
+      <div><div style="font-size:14px;font-weight:500;">${p.user?.name||'—'}</div><div style="font-size:12px;color:#9a8f85;">${p.user?.email||''}</div></div>
+      <span class="trip-badge ${p.role==='owner'?'badge-owner':p.role==='organizer'?'badge-organizer':'badge-member'}" style="margin-left:auto;">${p.role==='owner'?'Владелец':p.role==='organizer'?'Редактор':'Участник'}</span>
+      ${editable&&p.role!=='owner'?`<button class="btn btn-danger btn-sm" style="padding:4px 8px;margin-left:6px;" data-rm-part="${p.user_id}">✕</button>`:''}
+    </div>`).join('')}
+    ${editable?`
+    <div class="divider"></div>
+    <div class="section-title-sm">Пригласить</div>
+    <div class="invite-input-row">
+      <input class="form-input" id="invite-email" type="email" placeholder="email@example.com"/>
+      <select class="form-select" id="invite-role" style="width:auto;">
+        <option value="organizer">Редактор</option>
+        <option value="member">Участник</option>
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" id="btn-invite" style="width:100%;">✉️ Пригласить</button>
+    <div class="helper-text">Редактор может добавлять точки. Участник — только смотреть.</div>`:''}`;
+}
+
+function renderInfoTab(trip, editable) {
+  const wps=trip.waypoints||[];
+  const dist=wps.reduce((s,w,i)=>i>0?s+(w.route_distance||0):s,0);
+  const dur =wps.reduce((s,w,i)=>i>0?s+(w.route_duration||0):s,0);
+  const days=trip.start_date&&trip.end_date?Math.ceil((new Date(trip.end_date)-new Date(trip.start_date))/(864e5)):0;
+  return `
+    <div class="trip-info-block">
+      <div style="margin-bottom:6px;">📅 ${formatDate(trip.start_date)} — ${formatDate(trip.end_date)}</div>
+      ${trip.description||'Нет описания'}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
+      ${[['📍',wps.length,'точек'],['👥',1+(trip.participants||[]).length,'участников'],['📅',days+'д','длительность'],['🛣️',distanceKm(dist),'расстояние']].map(([ic,v,l])=>`
+      <div style="background:var(--parchment);border-radius:var(--radius);padding:12px;text-align:center;">
+        <div style="font-size:18px;">${ic}</div>
+        <div style="font-family:var(--font-display);font-size:20px;font-weight:600;">${v}</div>
+        <div style="font-size:10px;color:#9a8f85;">${l}</div>
+      </div>`).join('')}
+    </div>
+    ${editable?`<div class="divider"></div><div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-ghost btn-sm" id="btn-edit-trip2">✏️ Редактировать</button>
+      ${trip.owner_id===state.user?.id ? (trip.is_archived
+        ? `<button class="btn btn-sm" id="btn-unarchive" style="background:#edfaf1;color:#27ae60;border:1.5px solid #a8e6bb;">↩️ Восстановить поездку</button>`
+        : `<button class="btn btn-sm" id="btn-archive" style="background:#fdf6e3;color:var(--gold);border:1.5px solid #e8d5a0;">🏁 Завершить поездку</button>`) : ''}
+      ${trip.owner_id===state.user?.id ? `<button class="btn btn-danger btn-sm" id="btn-del-trip">🗑️ Удалить поездку</button>` : ''}
+    </div>`:''}`;
+}
+
+async function reloadTrip() {
+  state.currentTrip = await API.get(`/trips/${state.currentTrip.id}`);
+}
+
+function bindEditor() {
+  const trip = state.currentTrip;
+  const editable = trip.owner_id===state.user?.id ||
+                   (trip.participants||[]).find(p=>p.user_id===state.user?.id)?.role==='organizer';
+
+  document.getElementById('btn-back')?.addEventListener('click', async () => {
+    await loadTrips(); navigate('dashboard');
+  });
+  document.getElementById('bc-dash')?.addEventListener('click', async () => {
+    await loadTrips(); navigate('dashboard');
+  });
+
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => {
+    state.editorTab=b.dataset.tab; render(); initMap(state.currentTrip);
+  }));
+
+  // Edit trip info
+  document.getElementById('btn-edit-trip')?.addEventListener('click', openEditTripModal);
+  document.getElementById('btn-edit-trip2')?.addEventListener('click', openEditTripModal);
+
+  // Delete trip
+  document.getElementById('btn-del-trip')?.addEventListener('click', async () => {
+    if (!confirm('Удалить поездку? Это нельзя отменить.')) return;
+    await API.delete(`/trips/${trip.id}`);
+    await loadTrips();
+    toast('Поездка удалена','success');
+    state.dashboardTab = 'active';
+    navigate('dashboard');
+  });
+
+  document.getElementById('btn-archive')?.addEventListener('click', async () => {
+    if (!confirm('Завершить поездку? Она переместится в раздел «Завершённые».')) return;
+    await API.post(`/trips/${trip.id}/archive`);
+    await loadTrips();
+    toast('Поездка завершена и перемещена в архив', 'success');
+    state.dashboardTab = 'archived';
+    navigate('dashboard');
+  });
+
+  document.getElementById('btn-unarchive')?.addEventListener('click', async () => {
+    await API.post(`/trips/${trip.id}/unarchive`);
+    await loadTrips();
+    toast('Поездка восстановлена!', 'success');
+    state.dashboardTab = 'active';
+    navigate('dashboard');
+  });
+
+  document.getElementById('btn-unarchive-top')?.addEventListener('click', async () => {
+    await API.post(`/trips/${trip.id}/unarchive`);
+    await loadTrips();
+    toast('Поездка восстановлена!', 'success');
+    state.dashboardTab = 'active';
+    navigate('dashboard');
+  });
+
+  // Travel mode
+  document.querySelectorAll('.travel-mode-btn').forEach(b => b.addEventListener('click', async () => {
+    const newMode = b.dataset.mode;
+    if (newMode === (state.currentTrip.travel_mode||'driving')) return;
+    b.disabled = true;
+    // 1. Сохранить новый режим
+    await API.put(`/trips/${trip.id}`, {travel_mode: newMode});
+    await reloadTrip();
+    toast('Пересчитываем маршрут...', 'info');
+    render(); initMap(state.currentTrip);
+    // 2. Пересчитать все сегменты на сервере
+    try {
+      await API.post(`/trips/${trip.id}/waypoints/recalculate`);
+      await reloadTrip();
+      render(); initMap(state.currentTrip);
+      toast('Маршрут пересчитан!', 'success');
+    } catch(e) {
+      toast('Ошибка пересчёта маршрута', 'error');
+    }
+  }));
+
+  // Address search
+  document.getElementById('btn-geocode')?.addEventListener('click', async () => {
+    const addr=document.getElementById('wp-addr')?.value?.trim();
+    if (!addr) { toast('Введите адрес','error'); return; }
+    const btn=document.getElementById('btn-geocode');
+    btn.disabled=true; btn.innerHTML='<span class="loading-spinner"></span>';
+    const result=await fetchGeocode(addr);
+    btn.disabled=false; btn.textContent='Найти';
+    if (!result) { toast('Адрес не найден','error'); return; }
+    openAddWpModal(result.lat,result.lng,result.name);
+  });
+  document.getElementById('wp-addr')?.addEventListener('keydown',e=>{ if(e.key==='Enter') document.getElementById('btn-geocode')?.click(); });
+
+  // Кнопки старт/финиш — через адрес (открываем модал без координат)
+  document.getElementById('btn-set-start')?.addEventListener('click', () => {
+    openAddWpByAddress(true, false);
+  });
+  document.getElementById('btn-set-end')?.addEventListener('click', () => {
+    openAddWpByAddress(false, true);
+  });
+  // Кнопки старт/финиш/точка — через карту
+  document.getElementById('btn-start-map')?.addEventListener('click', () => {
+    state._pendingWpType='start'; activateMapAdd('Кликните на карту — начальная точка');
+  });
+  document.getElementById('btn-end-map')?.addEventListener('click', () => {
+    state._pendingWpType='end'; activateMapAdd('Кликните на карту — конечная точка');
+  });
+  document.getElementById('btn-add-addr')?.addEventListener('click', () => {
+    state._pendingWpType='regular'; activateMapAdd('Кликните на карту для добавления точки');
+  });
+
+  // Waypoint actions
+  document.querySelectorAll('[data-wp-edit]').forEach(b => b.addEventListener('click', async () => {
+    const wp=(state.currentTrip.waypoints||[]).find(w=>w.id===b.dataset.wpEdit);
+    if(wp) openEditWpModal(wp);
+  }));
+  document.querySelectorAll('[data-wp-del]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Удалить точку?')) return;
+    await API.delete(`/trips/${trip.id}/waypoints/${b.dataset.wpDel}`);
+    await reloadTrip();
+    render(); initMap(state.currentTrip);
+    toast('Точка удалена','success');
+  }));
+
+  // Drag & Drop reorder
+  bindDragDrop(trip.id);
+
+  // Segment mode per waypoint
+  document.querySelectorAll('[data-wp-seg]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const wpId = btn.dataset.wpSeg;
+      const segMode = btn.dataset.segMode || null;
+      const normalizedMode = segMode === '' ? null : segMode;
+      btn.disabled = true;
+      try {
+        await API.put(`/trips/${trip.id}/waypoints/${wpId}`, {segment_mode: normalizedMode});
+        // Пересчёт только этого сегмента происходит на сервере в update_waypoint
+        await reloadTrip();
+        render(); initMap(state.currentTrip);
+        toast(normalizedMode ? `Сегмент: ${{driving:'авто',walking:'пешком',cycling:'велосипед',transit:'транзит'}[normalizedMode]}` : 'Сброшено до режима поездки', 'success');
+      } catch(e) { toast(e.message, 'error'); btn.disabled=false; }
+    });
+  });
+
+  // Participants
+  document.getElementById('btn-invite')?.addEventListener('click', async () => {
+    const email=document.getElementById('invite-email')?.value?.trim();
+    const role=document.getElementById('invite-role')?.value;
+    if (!email) { toast('Введите email','error'); return; }
+    try {
+      const r=await API.post(`/trips/${trip.id}/participants/invite`,{email,role});
+      await reloadTrip();
+      render(); initMap(state.currentTrip);
+      toast(r.user_found?'Пользователь добавлен':'Приглашение отправлено на email','success');
+    } catch(e) { toast(e.message,'error'); }
+  });
+  document.querySelectorAll('[data-rm-part]').forEach(b => b.addEventListener('click', async () => {
+    await API.delete(`/trips/${trip.id}/participants/${b.dataset.rmPart}`);
+    await reloadTrip();
+    render(); initMap(state.currentTrip);
+    toast('Участник удалён','success');
+  }));
+
+  // Map buttons
+  document.getElementById('btn-add-map')?.addEventListener('click', () => {
+    const wrap=document.getElementById('map-wrapper');
+    if (wrap.classList.contains('map-adding-mode')) {
+      deactivateMapAdd();
+    } else {
+      activateMapAdd('Кликните на карту для добавления точки');
+    }
+  });
+  document.getElementById('btn-fit')?.addEventListener('click', () => {
+    if (!mapInstance) return;
+    const wps=(state.currentTrip.waypoints||[]).filter(w=>w.latitude&&w.longitude);
+    if (!wps.length) return;
+    if (wps.length===1) { mapInstance.flyTo({center:[wps[0].longitude,wps[0].latitude],zoom:13}); }
+    else { const b=wps.reduce((b2,w)=>b2.extend([w.longitude,w.latitude]),new maplibregl.LngLatBounds([wps[0].longitude,wps[0].latitude],[wps[0].longitude,wps[0].latitude])); mapInstance.fitBounds(b,{padding:60,maxZoom:15,duration:400}); }
+  });
+
+  // Sidebar
+  document.getElementById('sidebar-logout')?.addEventListener('click', doLogout);
+  document.getElementById('nav-dashboard')?.addEventListener('click', async () => { await loadTrips(); state.dashboardTab='active'; navigate('dashboard'); });
+  document.getElementById('nav-archived')?.addEventListener('click', async () => { await loadTrips(); state.dashboardTab='archived'; navigate('dashboard'); });
+  document.getElementById('nav-new')?.addEventListener('click', openNewTripModal);
+  document.getElementById('nav-profile')?.addEventListener('click', openProfileModal);
+}
+
+function activateMapAdd(tip='') {
+  const wrap=document.getElementById('map-wrapper');
+  const tipEl=document.getElementById('map-tip');
+  const btn=document.getElementById('btn-add-map');
+  wrap?.classList.add('map-adding-mode');
+  if (tipEl&&tip) tipEl.textContent=tip;
+  if (btn) { btn.classList.add('active'); btn.innerHTML='✕ Отмена'; }
+}
+function deactivateMapAdd() {
+  document.getElementById('map-wrapper')?.classList.remove('map-adding-mode');
+  const btn=document.getElementById('btn-add-map');
+  if (btn) { btn.classList.remove('active'); btn.innerHTML='📍 Добавить на карте'; }
+  state._pendingWpType=null;
+}
+
+// ============================================================
+//  WAYPOINT MODALS
+// ============================================================
+
+// Добавление точки через ввод адреса (без кликa на карту) — для старта/финиша
+function openAddWpByAddress(isStart=false, isEnd=false) {
+  const title = isStart ? '▶ Задать начальную точку' : '■ Задать конечную точку';
+  showModal(`
+    <div class="modal-title">${title}</div>
+    <div class="form-group"><label class="form-label">Название *</label><input class="form-input" id="m-wpn" type="text" placeholder="${isStart?'Например: Дом, Аэропорт':'Например: Отель, Вокзал'}"/></div>
+    <div class="form-group">
+      <label class="form-label">Адрес *</label>
+      <div style="display:flex;gap:6px;">
+        <input class="form-input" id="m-wpa" type="text" placeholder="Введите адрес для геокодирования..." style="flex:1;"/>
+        <button class="btn btn-primary btn-sm" id="m-geo-btn">Найти</button>
+      </div>
+      <div class="helper-text" id="m-geo-status"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Описание</label><textarea class="form-textarea" id="m-wpd" style="min-height:55px;" placeholder="Описание..."></textarea></div>
+    <div class="form-group"><label class="form-label">Тип места</label>${renderCatGrid()}</div>
+    <input type="hidden" id="m-wplat" value=""/>
+    <input type="hidden" id="m-wplng" value=""/>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+      <button class="btn btn-secondary" id="m-cancel">Отмена</button>
+      <button class="btn btn-primary" id="m-add-wp" disabled>Добавить</button>
+    </div>
+  `, () => {
+    let cat='', resolvedLat=null, resolvedLng=null, resolvedName='';
+    bindCatGrid(c=>cat=c);
+    document.getElementById('m-cancel').addEventListener('click', closeModal);
+
+    // Геокодирование адреса
+    const geoBtn = document.getElementById('m-geo-btn');
+    const status = document.getElementById('m-geo-status');
+    const addBtn = document.getElementById('m-add-wp');
+
+    async function doGeocode() {
+      const addr = document.getElementById('m-wpa').value.trim();
+      if (!addr) { status.textContent='Введите адрес'; status.style.color='#e74c3c'; return; }
+      geoBtn.disabled=true; geoBtn.innerHTML='<span class="loading-spinner" style="border-top-color:var(--terra);border-color:var(--sand);"></span>';
+      status.textContent='Ищем...'; status.style.color='#9a8f85';
+      const result = await fetchGeocode(addr);
+      geoBtn.disabled=false; geoBtn.textContent='Найти';
+      if (!result) { status.textContent='Адрес не найден, попробуйте другой запрос'; status.style.color='#e74c3c'; return; }
+      resolvedLat=result.lat; resolvedLng=result.lng; resolvedName=result.name;
+      document.getElementById('m-wplat').value=resolvedLat;
+      document.getElementById('m-wplng').value=resolvedLng;
+      // Авто-заполнить название если пустое
+      if (!document.getElementById('m-wpn').value.trim()) {
+        document.getElementById('m-wpn').value = result.name.split(',').slice(0,2).join(',').trim();
+      }
+      status.textContent='✓ Найдено: '+result.name.split(',').slice(0,3).join(',');
+      status.style.color='#27ae60';
+      addBtn.disabled=false;
+    }
+    geoBtn.addEventListener('click', doGeocode);
+    document.getElementById('m-wpa').addEventListener('keydown',e=>{ if(e.key==='Enter') doGeocode(); });
+
+    addBtn.addEventListener('click', async () => {
+      const name = document.getElementById('m-wpn').value.trim();
+      if (!name) { toast('Введите название','error'); return; }
+      if (!resolvedLat) { toast('Сначала найдите адрес','error'); return; }
+      addBtn.disabled=true; addBtn.innerHTML='<span class="loading-spinner"></span>';
+      const trip=state.currentTrip;
+      const wps=(trip.waypoints||[]).sort((a,b)=>a.order-b.order);
+      const order = isStart ? 0 : wps.length;
+      try {
+        await API.post(`/trips/${trip.id}/waypoints/`,{
+          name,
+          address: document.getElementById('m-wpa').value.trim(),
+          description: document.getElementById('m-wpd').value.trim(),
+          stay_duration: null,
+          category: cat||null,
+          latitude: resolvedLat, longitude: resolvedLng,
+          order, is_start: isStart, is_end: isEnd,
+          segment_mode: null
+        });
+        await reloadTrip();
+        closeModal();
+        toast('Точка добавлена!','success');
+        render(); initMap(state.currentTrip);
+      } catch(e) { toast(e.message,'error'); addBtn.disabled=false; addBtn.textContent='Добавить'; }
+    });
+  });
+}
+
+// Drag & Drop для изменения порядка точек
+function bindDragDrop(tripId) {
+  const list = document.getElementById('wp-list');
+  if (!list) return;
+  let dragSrc = null;
+
+  list.querySelectorAll('.waypoint-item[draggable="true"]').forEach(item => {
+    item.addEventListener('dragstart', e => {
+      dragSrc = item;
+      item.classList.add('dragging');
+      e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setData('text/plain', item.dataset.wpId);
+    });
+    item.addEventListener('dragend', () => {
+      item.classList.remove('dragging');
+      list.querySelectorAll('.waypoint-item').forEach(i=>i.classList.remove('drag-over'));
+    });
+    item.addEventListener('dragover', e => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect='move';
+      list.querySelectorAll('.waypoint-item').forEach(i=>i.classList.remove('drag-over'));
+      if (item !== dragSrc) item.classList.add('drag-over');
+    });
+    item.addEventListener('drop', async e => {
+      e.preventDefault();
+      if (!dragSrc || dragSrc===item) return;
+      item.classList.remove('drag-over');
+
+      // Собрать текущий порядок всех элементов в DOM
+      const allItems = [...list.querySelectorAll('.waypoint-item')];
+      const ids = allItems.map(el=>el.dataset.wpId);
+
+      // Найти индексы
+      const fromIdx = ids.indexOf(dragSrc.dataset.wpId);
+      const toIdx   = ids.indexOf(item.dataset.wpId);
+      if (fromIdx<0||toIdx<0) return;
+
+      // Проверить что целевая позиция не занята start/end
+      const wps=(state.currentTrip.waypoints||[]).sort((a,b)=>a.order-b.order);
+      const targetWp = wps.find(w=>w.id===item.dataset.wpId);
+      if (targetWp?.is_start||targetWp?.is_end) {
+        toast('Нельзя перетащить сюда — это старт или финиш','error'); return;
+      }
+
+      // Переставить в массиве
+      ids.splice(fromIdx,1);
+      ids.splice(toIdx,0,dragSrc.dataset.wpId);
+
+      try {
+        await API.post(`/trips/${tripId}/waypoints/reorder`, ids);
+        await reloadTrip();
+        render(); initMap(state.currentTrip);
+        // Пересчитать маршруты после изменения порядка
+        await API.post(`/trips/${tripId}/waypoints/recalculate`);
+        await reloadTrip();
+        render(); initMap(state.currentTrip);
+        toast('Порядок сохранён, маршрут обновлён', 'success');
+      } catch(e) { toast('Ошибка при изменении порядка','error'); }
+    });
+  });
+}
+
+function openAddWpModal(lat, lng, suggestedName='', isStart=false, isEnd=false) {
+  const shortName=suggestedName.split(',').slice(0,2).join(',').trim();
+  const isSpecial=isStart||isEnd;
+  showModal(`
+    <div class="modal-title">${isStart?'Начальная точка':isEnd?'Конечная точка':'Добавить точку'}</div>
+    <div class="form-group"><label class="form-label">Название *</label><input class="form-input" id="m-wpn" type="text" value="${shortName}" placeholder="Название"/></div>
+    <div class="form-group"><label class="form-label">Адрес</label><input class="form-input" id="m-wpa" type="text" value="${suggestedName}" placeholder="Определяется автоматически"/></div>
+    <div class="form-group"><label class="form-label">Описание</label><textarea class="form-textarea" id="m-wpd" style="min-height:60px;" placeholder="Описание..."></textarea></div>
+    ${!isSpecial?`<div class="form-group"><label class="form-label">Время пребывания (мин)</label><input class="form-input" id="m-wps" type="number" min="0" placeholder="Например: 60"/></div>`:'<p class="helper-text" style="margin-bottom:12px;">Для старта/финиша время пребывания не указывается</p>'}
+    <div class="form-group"><label class="form-label">Тип места</label>${renderCatGrid()}</div>
+    <div class="form-group"><label class="form-label">Координаты</label><input class="form-input" type="text" value="${lat.toFixed(5)}, ${lng.toFixed(5)}" disabled style="background:#f5f5f5;"/></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+      <button class="btn btn-secondary" id="m-cancel">Отмена</button>
+      <button class="btn btn-primary" id="m-add-wp">Добавить</button>
+    </div>
+  `, () => {
+    let cat='';
+    bindCatGrid(c=>cat=c);
+    document.getElementById('m-cancel').addEventListener('click', closeModal);
+    document.getElementById('m-add-wp').addEventListener('click', async () => {
+      const name=document.getElementById('m-wpn').value.trim();
+      if (!name) { toast('Введите название','error'); return; }
+      const btn=document.getElementById('m-add-wp');
+      btn.disabled=true; btn.innerHTML='<span class="loading-spinner"></span>';
+      const trip=state.currentTrip;
+      const wps=(trip.waypoints||[]).sort((a,b)=>a.order-b.order);
+      let order=wps.length;
+      if (isStart) order=0;
+      else if (isEnd) order=wps.length;
+      else {
+        const endIdx=wps.findIndex(w=>w.is_end);
+        order=endIdx>=0?endIdx:wps.length;
+      }
+      try {
+        await API.post(`/trips/${trip.id}/waypoints/`,{
+          name,
+          address:document.getElementById('m-wpa').value.trim(),
+          description:document.getElementById('m-wpd').value.trim(),
+          stay_duration:isSpecial?null:(parseInt(document.getElementById('m-wps')?.value)||null),
+          category:cat||null,
+          latitude:lat,longitude:lng,
+          order,
+          is_start:isStart,
+          is_end:isEnd,
+          segment_mode:null
+        });
+        await reloadTrip();
+        closeModal();
+        toast('Точка добавлена!','success');
+        render(); initMap(state.currentTrip);
+      } catch(e) { toast(e.message,'error'); btn.disabled=false; btn.textContent='Добавить'; }
+    });
+  });
+}
+
+function openEditWpModal(wp) {
+  const isSpecial=wp.is_start||wp.is_end;
+  showModal(`
+    <div class="modal-title">Редактировать точку</div>
+    <div class="form-group"><label class="form-label">Название *</label><input class="form-input" id="m-wpn" type="text" value="${wp.name}"/></div>
+    <div class="form-group"><label class="form-label">Адрес</label><input class="form-input" id="m-wpa" type="text" value="${wp.address||''}"/></div>
+    <div class="form-group"><label class="form-label">Описание</label><textarea class="form-textarea" id="m-wpd">${wp.description||''}</textarea></div>
+    ${!isSpecial?`<div class="form-group"><label class="form-label">Время пребывания (мин)</label><input class="form-input" id="m-wps" type="number" min="0" value="${wp.stay_duration||''}"/></div>`:'<p class="helper-text" style="margin-bottom:12px;">Старт/финиш — время пребывания не указывается</p>'}
+    <div class="form-group"><label class="form-label">Тип места</label>${renderCatGrid(wp.category||'')}</div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+      <button class="btn btn-secondary" id="m-cancel">Отмена</button>
+      <button class="btn btn-primary" id="m-save-wp">Сохранить</button>
+    </div>
+  `, () => {
+    let cat=wp.category||'';
+    bindCatGrid(c=>cat=c);
+    document.getElementById('m-cancel').addEventListener('click', closeModal);
+    document.getElementById('m-save-wp').addEventListener('click', async () => {
+      const name=document.getElementById('m-wpn').value.trim();
+      if (!name) { toast('Введите название','error'); return; }
+      const btn=document.getElementById('m-save-wp');
+      btn.disabled=true; btn.innerHTML='<span class="loading-spinner"></span>';
+      try {
+        await API.put(`/trips/${state.currentTrip.id}/waypoints/${wp.id}`,{
+          name,
+          address:document.getElementById('m-wpa').value.trim(),
+          description:document.getElementById('m-wpd').value.trim(),
+          stay_duration:isSpecial?null:(parseInt(document.getElementById('m-wps')?.value)||null),
+          category:cat||null
+        });
+        await reloadTrip();
+        closeModal();
+        toast('Точка обновлена','success');
+        render(); initMap(state.currentTrip);
+      } catch(e) { toast(e.message,'error'); btn.disabled=false; btn.textContent='Сохранить'; }
+    });
+  });
+}
+
+// ============================================================
+//  TRIP EDIT MODAL
+// ============================================================
+function openEditTripModal() {
+  const t=state.currentTrip;
+  showModal(`
+    <div class="modal-title">Редактировать поездку</div>
+    <div class="form-group"><label class="form-label">Название *</label><input class="form-input" id="m-name" value="${t.name}"/></div>
+    <div class="form-group"><label class="form-label">Описание</label><textarea class="form-textarea" id="m-desc">${t.description||''}</textarea></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Дата начала</label><input class="form-input" id="m-start" type="date" value="${t.start_date||''}"/></div>
+      <div class="form-group"><label class="form-label">Дата окончания</label><input class="form-input" id="m-end" type="date" value="${t.end_date||''}"/></div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+      <button class="btn btn-secondary" id="m-cancel">Отмена</button>
+      <button class="btn btn-primary" id="m-save">Сохранить</button>
+    </div>
+  `, () => {
+    document.getElementById('m-cancel').addEventListener('click', closeModal);
+    document.getElementById('m-save').addEventListener('click', async () => {
+      const name=document.getElementById('m-name').value.trim();
+      if (!name) { toast('Введите название','error'); return; }
+      await API.put(`/trips/${t.id}`,{name,description:document.getElementById('m-desc').value.trim(),start_date:document.getElementById('m-start').value,end_date:document.getElementById('m-end').value});
+      await reloadTrip();
+      closeModal();
+      toast('Поездка обновлена','success');
+      render(); initMap(state.currentTrip);
+    });
+  });
+}
+
+// ============================================================
+//  PROFILE MODAL
+// ============================================================
+function openProfileModal() {
+  const u=state.user;
+  showModal(`
+    <div class="modal-title">Профиль</div>
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:24px;padding:14px;background:var(--parchment);border-radius:var(--radius);">
+      <div class="sidebar-avatar" style="width:48px;height:48px;font-size:18px;background:${avatarColor(u.name)}">${initials(u.name)}</div>
+      <div><div style="font-family:var(--font-display);font-size:18px;font-weight:600;">${u.name}</div><div style="font-size:13px;color:#9a8f85;">${u.email}</div></div>
+    </div>
+    <div class="form-group"><label class="form-label">Имя</label><input class="form-input" id="p-name" value="${u.name}"/></div>
+    <div class="divider"></div>
+    <div class="form-group"><label class="form-label">Новый пароль (оставьте пустым, чтобы не менять)</label><input class="form-input" id="p-pass" type="password" placeholder="Новый пароль"/></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button class="btn btn-secondary" id="m-cancel">Закрыть</button>
+      <button class="btn btn-primary" id="p-save">Сохранить</button>
+    </div>
+  `, () => {
+    document.getElementById('m-cancel').addEventListener('click', closeModal);
+    document.getElementById('p-save').addEventListener('click', async () => {
+      const name=document.getElementById('p-name').value.trim();
+      if (!name) { toast('Введите имя','error'); return; }
+      const pass=document.getElementById('p-pass').value;
+      if (pass&&pass.length<6) { toast('Пароль минимум 6 символов','error'); return; }
+      const body={name};
+      if (pass) body.password=pass;
+      state.user=await API.put('/users/me',body);
+      closeModal();
+      toast('Профиль обновлён','success');
+      render();
+    });
+  });
+}
+
+// ============================================================
+//  SIDEBAR
+// ============================================================
+function renderSidebar(activePage='') {
+  const u=state.user;
+  if (!u) return '';
+  return `
+  <div class="sidebar">
+    <div class="sidebar-logo"><div class="sidebar-logo-text">WanderPlan</div><div class="sidebar-logo-sub">Планировщик путешествий</div></div>
+    <div class="sidebar-nav">
+      <div class="sidebar-section-label">Навигация</div>
+      <div class="sidebar-item ${activePage==='dashboard'?'active':''}" id="nav-dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Мои путешествия</div>
+      <div class="sidebar-item" id="nav-new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>Новое путешествие</div>
+      <div class="sidebar-item ${activePage==='archived'||state.dashboardTab==='archived'?'active':''}" id="nav-archived"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>Завершённые</div>
+      <div class="sidebar-section-label" style="margin-top:8px;">Аккаунт</div>
+      <div class="sidebar-item" id="nav-profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Профиль</div>
+    </div>
+    <div class="sidebar-user">
+      <div class="sidebar-avatar" style="background:${avatarColor(u.name)}">${initials(u.name)}</div>
+      <div><div class="sidebar-username">${u.name}</div><div class="sidebar-email">${u.email}</div></div>
+      <button class="sidebar-logout" id="sidebar-logout" title="Выйти"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
+    </div>
+  </div>`;
+}
+
+// ============================================================
+//  LOGOUT + INIT
+// ============================================================
+function doLogout() {
+  API.clearToken();
+  state.user=null; state.trips=[]; state.currentTrip=null;
+  navigate('auth');
+}
+
+async function init() {
+  // Обработка ссылки подтверждения email: /verify-email?token=...
+  const urlParams = new URLSearchParams(window.location.search);
+  const verifyToken = urlParams.get('token');
+  if (verifyToken) {
+    try {
+      await API.get(`/auth/verify-email?token=${verifyToken}`);
+      window.history.replaceState({}, '', '/');
+      toast('Email подтверждён! Теперь войдите в аккаунт.', 'success');
+    } catch(e) {
+      toast('Ссылка недействительна или уже использована.', 'error');
+    }
+    state.authMode = 'login';
+    navigate('auth');
+    return;
+  }
+
+  // Если есть токен — проверяем его и грузим данные
+  if (API.token) {
+    try {
+      state.user = await API.get('/users/me');
+      await loadTrips();
+      navigate('dashboard');
+    } catch {
+      API.clearToken();
+      navigate('auth');
+    }
+  } else {
+    navigate('auth');
+  }
+}
+
+init();
+</script>
+</body>
+</html>
